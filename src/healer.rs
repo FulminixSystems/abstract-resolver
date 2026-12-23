@@ -20,6 +20,7 @@ pub struct HealingInstruction {
     pub action: ActionType,
     pub coordinate: usize,   // The absolute byte offset in the file text
     pub target_symbol: &'static str, // The specific closing brace symbol determined by context
+    pub span_len: usize,
 }
 
 /// The final structural snapshot containing precise geometric diagnostic facts.
@@ -73,7 +74,8 @@ pub fn find_fix(blocks: &[StructuralBlock], input: &str) -> HealingDiagnostic {
         Some(HealingInstruction {
             action: ActionType::PurgeOrphan,
             coordinate: orphan.span.start,
-            target_symbol: " ", // Empty space character implies a clean extraction zone
+            span_len: orphan.span.end - orphan.span.start,
+            target_symbol: "", // Empty space character implies a clean extraction zone
         })
     } else if let Some(leak) = leaking_block {
         // SCENARIO A: Isolate the unclosed gap by evaluating inner perfect block boundaries
@@ -118,6 +120,7 @@ pub fn find_fix(blocks: &[StructuralBlock], input: &str) -> HealingDiagnostic {
         Some(HealingInstruction {
             action: ActionType::InjectClose,
             coordinate: target_index,
+            span_len: 0,
             target_symbol: symbol,
         })
     } else {
