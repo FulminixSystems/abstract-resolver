@@ -23,6 +23,17 @@ pub struct Token {
     pub span: Range<usize>,
 }
 
+#[inline]
+fn is_word_boundary(bytes: &[u8], pos: usize, kw: &[u8]) -> bool {
+    if !bytes[pos..].starts_with(kw) {
+        return false;
+    }
+    let left_clear = pos == 0 || !(bytes[pos - 1].is_ascii_alphanumeric() || bytes[pos - 1] == b'_');
+    let right_idx = pos + kw.len();
+    let right_clear = right_idx >= bytes.len() || !(bytes[right_idx].is_ascii_alphanumeric() || bytes[right_idx] == b'_');
+    left_clear && right_clear
+}
+
 /// Scans raw character bytes linearly to emit flat structural locations.
 /// Runs in O(N) time with zero allocations on the source text.
 pub fn scan(input: &str) -> Vec<Token> {
@@ -32,7 +43,7 @@ pub fn scan(input: &str) -> Vec<Token> {
 
     while pos < bytes.len() {
         // 1. Verilog Module Scope Boundaries
-        if bytes[pos..].starts_with(b"endmodule") {
+        if is_word_boundary(bytes, pos, b"endmodule") {
             tokens.push(Token {
                 token_type: TokenType::Close,
                 span: pos..pos + 9,
@@ -40,7 +51,7 @@ pub fn scan(input: &str) -> Vec<Token> {
             pos += 9;
             continue;
         }
-        if bytes[pos..].starts_with(b"module") {
+        if is_word_boundary(bytes, pos, b"module") {
             tokens.push(Token {
                 token_type: TokenType::Open,
                 span: pos..pos + 6,
@@ -50,7 +61,7 @@ pub fn scan(input: &str) -> Vec<Token> {
         }
 
         // 2. Verilog Procedural Block Boundaries
-        if bytes[pos..].starts_with(b"begin") {
+        if is_word_boundary(bytes, pos, b"begin") {
             tokens.push(Token {
                 token_type: TokenType::Open,
                 span: pos..pos + 5,
@@ -58,7 +69,8 @@ pub fn scan(input: &str) -> Vec<Token> {
             pos += 5;
             continue;
         }
-        if bytes[pos..].starts_with(b"end") {
+        
+        if is_word_boundary(bytes, pos, b"end") {
             tokens.push(Token {
                 token_type: TokenType::Close,
                 span: pos..pos + 3,
@@ -68,7 +80,7 @@ pub fn scan(input: &str) -> Vec<Token> {
         }
 
         // 3. Verilog Parallel Thread Boundaries
-        if bytes[pos..].starts_with(b"fork") {
+        if is_word_boundary(bytes, pos, b"fork") {
             tokens.push(Token {
                 token_type: TokenType::Open,
                 span: pos..pos + 4,
@@ -76,7 +88,8 @@ pub fn scan(input: &str) -> Vec<Token> {
             pos += 4;
             continue;
         }
-        if bytes[pos..].starts_with(b"join") {
+        
+        if is_word_boundary(bytes, pos, b"join") {
             tokens.push(Token {
                 token_type: TokenType::Close,
                 span: pos..pos + 4,
@@ -84,31 +97,36 @@ pub fn scan(input: &str) -> Vec<Token> {
             pos += 4;
             continue;
         }
+
         // 4. Verilog Preprocessor Directives
-if bytes[pos..].starts_with(b"`endif") {
-    tokens.push(Token {
-        token_type: TokenType::Close,
-        span: pos..pos + 6,
-    });
-    pos += 6;
-    continue;
-}
-if bytes[pos..].starts_with(b"`ifdef") {
-    tokens.push(Token {
-        token_type: TokenType::Open,
-        span: pos..pos + 6,
-    });
-    pos += 6;
-    continue;
-}
-if bytes[pos..].starts_with(b"`ifndef") {
-    tokens.push(Token {
-        token_type: TokenType::Open,
-        span: pos..pos + 7,
-    });
-    pos += 7;
-    continue;
-}
+        if is_word_boundary(bytes, pos, b"`endif") {
+            tokens.push(Token {
+                token_type: TokenType::Close,
+                span: pos..pos + 6,
+            });
+            pos += 6;
+            continue;
+        }
+        
+        if is_word_boundary(bytes, pos, b"`ifdef") {
+            tokens.push(Token {
+                token_type: TokenType::Open,
+                span: pos..pos + 6,
+            });
+            pos += 6;
+            continue;
+        }
+        
+        if is_word_boundary(bytes, pos, b"`ifndef") {
+            tokens.push(Token {
+                token_type: TokenType::Open,
+                span: pos..pos + 7,
+            });
+            pos += 7;
+            continue;
+        }
+
+        
 // 5. Skip Single-Line Comments Immediately
 if bytes[pos..].starts_with(b"//") {
     pos += 2;
@@ -145,6 +163,35 @@ if bytes[pos..].starts_with(b"--") {
     }
     continue;
 }
+
+ // 9. Skip Double-Quoted String Literals ("...")
+ if bytes[pos] == b'"' {
+     pos += 1;
+     while pos < bytes.len() {
+     if bytes[pos] == b'\\' {
+         pos += 2;
+       continue;
+       }
+      if bytes[pos] == b'"' {
+          pos += 1;
+          break;
+       }
+          pos += 1;
+       }
+        continue;
+        }
+
+   // 10. Skip Single-Quoted Character Literals ('x' or '\x'), preserving Rust lifetimes ('a)
+    if bytes[pos] == b'\'' {
+         if pos + 2 < bytes.len() && bytes[pos + 1] != b'\\' && bytes[pos + 2] == b'\'' {
+             pos += 3;
+             continue;
+          }
+          if pos + 3 < bytes.len() && bytes[pos + 1] == b'\\' && bytes[pos + 3] == b'\'' {
+              pos += 4;
+              continue;
+          }
+        }
 
         match bytes[pos] {
             // Skip layout padding entirely
