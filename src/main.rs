@@ -22,7 +22,7 @@ fn main() {
     println!("Type 'exit' or 'quit' to terminate the session safely.\n");
 
     loop {
-        print!("[FILE WIZARD] >> ");
+        print!("[TRIAGE AUDITOR] >> ");
         // Force the prompt to flush to the screen immediately
         let _ = io::stdout().flush();
 
@@ -50,7 +50,7 @@ fn main() {
                 println!("\n==================================================");
                 println!("DIAGNOSING CORE SYNTAX GEOMETRY: {}", trimmed_path);
                 println!("==================================================");
-                execute_pipeline(&file_content);
+                execute_pipeline(trimmed_path, &file_content);
                 println!("==================================================\n");
             }
             Err(e) => {
@@ -61,7 +61,7 @@ fn main() {
 }
 
 /// Pipes raw source text sequentially through the spatial modules.
-fn execute_pipeline(input_text: &str) {
+fn execute_pipeline(trimmed_path: &str, input_text: &str) {
     // Step 1: Scan text into unallocated spatial coordinate tokens
     let tokens = lexer::scan(input_text);
 
@@ -83,53 +83,62 @@ fn execute_pipeline(input_text: &str) {
     // Initialize our active working text string for physical mutation updates
     let mut working_text = String::from(input_text);
 
-    // Step 5: Physically execute spacing padding updates based on structural audit constants
-    for violation in format_violations.iter().rev() {
-        let correct_padding = " ".repeat(violation.expected_spaces);
-        working_text.replace_range(
-            violation.coordinate..violation.coordinate + violation.observed_spaces,
-            &correct_padding
-        );
-    }
-
-    // Step 6: Physically execute missing delimiter injections or orphan purges
-    match &diagnostic.instruction {
+    // Step 5: Physically execute missing delimiter injections or orphan purges
+    let (anchor_idx, shift_delta): (usize, isize) = match &diagnostic.instruction {
         Some(instruction) => {
             match &instruction.action {
                 ActionType::InjectClose => {
-                    println!("\n[DIAGNOSTIC STATUS]: DEFICIT FOUND");
+                    println!("\n[TRIAGE AUDIT]: MISSING DELIMITER FOUND");
                     println!(" -> Action Required : INJECT missing closing delimiter");
                     println!(" -> Required Symbol : '{}'", instruction.target_symbol);
                     println!(" -> Target Location : Absolute Byte Offset [{}]", instruction.coordinate);
                     
                     working_text.insert_str(instruction.coordinate, instruction.target_symbol);
+                    (instruction.coordinate, instruction.target_symbol.len() as isize)
                 }
                 ActionType::PurgeOrphan => {
-                    println!("\n[DIAGNOSTIC STATUS]: STRUCTURAL WALL DETECTED");
+                    println!("\n[TRIAGE AUDIT]: DUPLICATE DELIMITER EXPOSED");
                     println!(" -> Action Required : PURGE orphaned closing delimiter");
                     println!(" -> Target Location : Absolute Byte Offset [{}]", instruction.coordinate);
                     
-                    working_text.replace_range(instruction.coordinate..instruction.coordinate + 1, "");
+                    working_text.replace_range(instruction.coordinate..instruction.coordinate + instruction.span_len, "");
+                    (instruction.coordinate, -(instruction.span_len as isize))
                 }
             }
         }
         None => {
-            println!("\n[DIAGNOSTIC STATUS]: STRUCTURE STABLE");
-            println!(" -> Action Required : None. Tree is completely aligned and self-contained.");
+            println!("\n[TRIAGE AUDIT]: READY FOR COMPILE-CHECK");
+            println!(" -> Action Required : None. File is completely aligned and ready for compile-check.");
+            (usize::MAX, 0)
         }
-    } match &diagnostic.instruction {
+    };
+
+    // Step 6: Physically execute spacing padding updates based on structural audit constants
+    for violation in format_violations.iter().rev() {
+        let fixed_pos = if violation.coordinate >= anchor_idx {
+            (violation.coordinate as isize + shift_delta) as usize
+        } else {
+            violation.coordinate
+        };
+        let correct_padding = " ".repeat(violation.expected_spaces);
+        working_text.replace_range(
+            fixed_pos..fixed_pos + violation.observed_spaces,
+            &correct_padding
+        );
+    }
+
+    match &diagnostic.instruction {
         Some(ref instruction) => {
-            println!("\n[FINAL REPAIR INSTRUCTION]:");
+            println!("\n[TRIAGE AUDIT COMPLETE]:");
             println!(" -> Action Type : {:?}", instruction.action);
             println!(" -> Target Symbol : '{}'", instruction.target_symbol);
             println!(" -> Coordinate Offset : [{}]", instruction.coordinate);
         }
         None => {
-            println!("\n[FINAL REPAIR INSTRUCTION]: No action required. Structure is stable.");
+            println!("\n[TRIAGE AUDIT COMPLETE]: No action required. Ready for Compile-Check.");
         }
     }
-
-    // Output the final transformed text directly to verify the structural fix works
+// Output the final transformed text directly to verify the structural fix works
     println!("\n[FINAL REPAIRED OUTPUT]:");
     println!("--------------------------------------------------");
     
@@ -152,4 +161,21 @@ fn execute_pipeline(input_text: &str) {
         println!("{}", working_text);
     }
     println!("--------------------------------------------------");
-}
+
+    if diagnostic.instruction.is_some() || !format_violations.is_empty() {
+        let path = std::path::Path::new(trimmed_path);
+        let raw_stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("output");
+        let stem = raw_stem.strip_suffix(".healed").unwrap_or(raw_stem);
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        let out_name = if ext.is_empty() {
+            format!("{}.repaired", stem)
+        } else {
+            format!("{}.repaired.{}", stem, ext)
+        };
+        let out_path = path.with_file_name(out_name);
+        match fs::write(&out_path, &working_text) {
+            Ok(_) => println!("[FILE SAVED]: Repaired copy written to '{}'", out_path.display()),
+            Err(e) => println!("[SAVE ERROR]: Could not write '{}': {}", out_path.display(), e),
+        }
+    }
+} 
